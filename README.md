@@ -36,6 +36,14 @@ the build at once.
   area of more than half of `path_search_max_polygons` (4096) then ran out of budget, printed "It's not expect to
   not find the most reachable polygons" and returned a path that never left the begin polygon: an NPC asked for an
   unreachable goal stood still instead of walking to the closest point (2D and 3D).
+- `0005-resource-loader-worker-load-leak.patch`: a `ResourceLoader.load()` called from a WorkerThreadPool task
+  spawns a loader task, but runs the load itself while it waits when that task has not started yet. The call
+  returned first, and the loader task, run later, dropped the load token's last reference without freeing it:
+  the token, its entry in `thread_load_tasks` and the loaded resource stayed in memory for good, whatever the cache
+  mode (every chunk collision a DyingStar server read from its disk cache, ~60 MiB per wave of players). The
+  spawned task also loaded the whole resource a second time when the same thread picked it up. The call now awaits
+  the task it spawned, only that one (a nested load shares its task id and must not await it), and a finished
+  load is never run again. Side effect: `CACHE_MODE_IGNORE_DEEP` from a worker no longer returns null.
 
 To add one, write it against the tag with `git diff` in a clone of godotengine/godot. Put a comment in the code
 saying why. Then publish a new release, with N + 1.
