@@ -1,0 +1,113 @@
+diff --git a/core/io/resource_loader.cpp b/core/io/resource_loader.cpp
+index e7cf8b8a3f..f558ae9888 100644
+--- a/core/io/resource_loader.cpp
++++ b/core/io/resource_loader.cpp
+@@ -238,7 +238,9 @@ void ResourceLoader::LoadToken::clear() {
+ 			} else {
+ 				DEV_ASSERT(thread_load_tasks.has(local_path));
+ 				ThreadLoadTask &load_task = thread_load_tasks[local_path];
+-				if (load_task.task_id && !load_task.awaited) {
++				// Only the load the task was spawned for awaits it: a nested load shares its task_id, and could
++				// outlive its entry, which another thread may have awaited (and so released) already.
++				if (load_task.task_id && load_task.spawned_task && !load_task.awaited) {
+ 					task_to_await = load_task.task_id;
+ 				}
+ 				// Removing a task which is still in progress would be catastrophic.
+@@ -347,7 +349,10 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
+ 			return;
+ 		}
+ 
+-		if (load_task.started_load && load_task.thread_index != thread_index) {
++		// A load already finished has nothing left to run, even on the thread that ran it: a worker awaiting
++		// a load it spawned runs it inline (_load_complete_inner), and the spawned task, picked up later by
++		// that same thread, used to load the whole resource a second time. It only releases its token.
++		if (load_task.started_load && (load_task.thread_index != thread_index || load_task.status != THREAD_LOAD_IN_PROGRESS)) {
+ 			// If we were already waiting for task completion in a previous
+ 			// step make sure we don't clobber the old wait.
+ 			if (thread_waiting_on.has(thread_index)) {
+@@ -735,7 +740,8 @@ Ref<Resource> ResourceLoader::load(const String &p_path, const String &p_type_hi
+ 		// cyclic load detection and awaiting.
+ 		thread_mode = LOAD_THREAD_SPAWN_SINGLE;
+ 	}
+-	Ref<LoadToken> load_token = _load_start(p_path, p_type_hint, thread_mode, p_cache_mode);
++	WorkerThreadPool::TaskID spawned_task = WorkerThreadPool::INVALID_TASK_ID;
++	Ref<LoadToken> load_token = _load_start(p_path, p_type_hint, thread_mode, p_cache_mode, false, &spawned_task);
+ 	if (load_token.is_null()) {
+ 		if (r_error) {
+ 			*r_error = FAILED;
+@@ -744,10 +750,34 @@ Ref<Resource> ResourceLoader::load(const String &p_path, const String &p_type_hi
+ 	}
+ 
+ 	Ref<Resource> res = _load_complete(*load_token.ptr(), r_error);
++
++	if (spawned_task != WorkerThreadPool::INVALID_TASK_ID) {
++		// The task spawned for this load (from a WorkerThreadPool task) holds a reference to the token until
++		// it runs. _load_complete_inner runs the load inline when that task has not started yet, so this call
++		// used to return first; the task, running later, then dropped the token's LAST reference with a bare
++		// unreference(), and the token, its entry in thread_load_tasks and the loaded resource were never
++		// freed: every load() from a WorkerThreadPool task leaked what it loaded (and the task itself was
++		// never awaited). It is awaited here instead (a newer task, which a pool task may await), only by the
++		// call that spawned it, so this Ref is the last one and LoadToken::clear() does the cleanup.
++		{
++			MutexLock thread_load_lock(thread_load_mutex);
++			ThreadLoadTask *load_task = load_token->task_if_unregistered;
++			if (!load_task && !load_token->local_path.is_empty()) {
++				load_task = thread_load_tasks.getptr(load_token->local_path);
++			}
++			if (load_task) {
++				load_task->awaited = true; // Awaited below: LoadToken::clear() must not await it again.
++			}
++		}
++		int load_nesting_backup = load_nesting;
++		load_nesting = 0;
++		WorkerThreadPool::get_singleton()->wait_for_task_completion(spawned_task);
++		load_nesting = load_nesting_backup;
++	}
+ 	return res;
+ }
+ 
+-Ref<ResourceLoader::LoadToken> ResourceLoader::_load_start(const String &p_path, const String &p_type_hint, LoadThreadMode p_thread_mode, CacheMode p_cache_mode, bool p_for_user) {
++Ref<ResourceLoader::LoadToken> ResourceLoader::_load_start(const String &p_path, const String &p_type_hint, LoadThreadMode p_thread_mode, CacheMode p_cache_mode, bool p_for_user, WorkerThreadPool::TaskID *r_spawned_task) {
+ 	String local_path = _validate_local_path(p_path);
+ 	ERR_FAIL_COND_V(local_path.is_empty(), Ref<ResourceLoader::LoadToken>());
+ 
+@@ -843,6 +873,10 @@ Ref<ResourceLoader::LoadToken> ResourceLoader::_load_start(const String &p_path,
+ 			}
+ 		} else {
+ 			load_task_ptr->task_id = WorkerThreadPool::get_singleton()->add_native_task(&ResourceLoader::_run_load_task, load_task_ptr);
++			load_task_ptr->spawned_task = true;
++			if (r_spawned_task) {
++				*r_spawned_task = load_task_ptr->task_id;
++			}
+ 		}
+ 	} // MutexLock(thread_load_mutex).
+ 
+diff --git a/core/io/resource_loader.h b/core/io/resource_loader.h
+index d1af3a05f4..9ecc220da5 100644
+--- a/core/io/resource_loader.h
++++ b/core/io/resource_loader.h
+@@ -144,7 +144,7 @@ public:
+ 
+ 	static const int BINARY_MUTEX_TAG = 1;
+ 
+-	static Ref<LoadToken> _load_start(const String &p_path, const String &p_type_hint, LoadThreadMode p_thread_mode, CacheMode p_cache_mode, bool p_for_user = false);
++	static Ref<LoadToken> _load_start(const String &p_path, const String &p_type_hint, LoadThreadMode p_thread_mode, CacheMode p_cache_mode, bool p_for_user = false, WorkerThreadPool::TaskID *r_spawned_task = nullptr);
+ 	static Ref<Resource> _load_complete(LoadToken &p_load_token, Error *r_error);
+ 
+ private:
+@@ -199,6 +199,7 @@ private:
+ 		HashSet<String> sub_tasks;
+ 
+ 		bool awaited : 1; // If it's in the pool, this helps not awaiting from more than one dependent thread.
++		bool spawned_task : 1; // task_id was spawned for this load. A nested load run inside it shares its task_id, but must never await it.
+ 		bool need_wait : 1;
+ 		bool in_progress_check : 1; // Measure against recursion cycles in progress reporting. Cycles are not expected, but can happen due to how it's currently implemented.
+ 		bool use_sub_threads : 1;
+@@ -215,6 +216,7 @@ private:
+ 
+ 		ThreadLoadTask() :
+ 				awaited(false),
++				spawned_task(false),
+ 				need_wait(true),
+ 				in_progress_check(false),
+ 				use_sub_threads(false),
