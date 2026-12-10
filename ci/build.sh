@@ -2,12 +2,13 @@
 # The whole DyingStar engine build: patched source, Linux then Windows x86_64 Mono (double precision) in the
 # official build containers, then the release files. The same on the CI runner and on a workstation:
 #
-#   ci/build.sh <godot tag> <work dir>          e.g.  ci/build.sh 4.7.2-stable /tmp/godot-work
+#   ci/build.sh <godot tag> <work dir>          e.g.  ci/build.sh 4.8-stable /tmp/godot-work
 #
 # Environment:
 #   IMAGE_PREFIX   where the build containers are, before "godot-linux:<IMAGE_VERSION>"
 #                  (default harbor.dyingstar-game.space/dyingstar/; "" for local images)
-#   IMAGE_VERSION  build container version (default 4.7-f44: godotengine/build-containers, Fedora 44)
+#   IMAGE_VERSION  build container version (default 4.8-f44: godotengine/build-containers, Fedora 44, .NET SDK 10,
+#                  built and pushed by .github/workflows/build-containers.yml)
 #   NUM_CORES      parallel jobs (default: nproc)
 #   DOCKER         docker or podman (default docker)
 #   STEPS          which steps, any of "fetch linux windows package" (default all)
@@ -15,12 +16,12 @@
 # Output: <work dir>/release/ (see ci/package.sh).
 set -euo pipefail
 
-tag="${1:?godot tag, e.g. 4.7.2-stable}"
+tag="${1:?godot tag, e.g. 4.8-stable}"
 work="$(mkdir -p "${2:?work dir}" && cd "$2" && pwd)"
 here="$(cd "$(dirname "$0")" && pwd)"
 
 IMAGE_PREFIX="${IMAGE_PREFIX-harbor.dyingstar-game.space/dyingstar/}"
-IMAGE_VERSION="${IMAGE_VERSION:-4.7-f44}"
+IMAGE_VERSION="${IMAGE_VERSION:-4.8-f44}"
 NUM_CORES="${NUM_CORES:-$(nproc)}"
 DOCKER="${DOCKER:-docker}"
 STEPS="${STEPS:-fetch linux windows package}"
@@ -49,7 +50,7 @@ if step linux; then
   run_in godot-linux in_linux.sh accesskit
 fi
 if step windows; then
-  run_in godot-windows in_windows.sh accesskit winrt angle mesa
+  run_in godot-windows in_windows.sh accesskit angle mesa
 fi
 if step package; then
   "${here}/package.sh" "${tag}" "${work}"

@@ -4,7 +4,7 @@ name: Build the DyingStar engine
 # release templates' debug symbols, published as a GitHub release that DyingStar's CI downloads
 # (GODOT_RELEASE in its workflows and .docker/Dockerfile).
 #
-# - Push a tag <godot tag>-ds<N> (e.g. 4.7.2-stable-ds1): builds that Godot tag and publishes the release.
+# - Push a tag <godot tag>-ds<N> (e.g. 4.8-stable-ds1): builds that Godot tag and publishes the release.
 # - Or run it by hand (Actions > Run workflow), as a draft to check first.
 # - A pull request changing the build or the patches builds PR_GODOT_TAG without publishing anything.
 # Bump N whenever the patches change: DyingStar's caches are keyed on the release name.
@@ -23,11 +23,11 @@ on:
       godot_tag:
         description: "Godot tag to build (godotengine/godot)"
         required: true
-        default: "4.7.2-stable"
+        default: "4.8-stable"
       release_tag:
         description: "Release to publish (<godot tag>-ds<N>)"
         required: true
-        default: "4.7.2-stable-ds1"
+        default: "4.8-stable-ds1"
       draft:
         description: "Publish as a draft"
         type: boolean
@@ -50,7 +50,7 @@ jobs:
     env:
       WORK: ${{ github.workspace }}/work
       # The Godot tag a pull request builds (to check the patches and the build, nothing is published).
-      PR_GODOT_TAG: 4.7.2-stable
+      PR_GODOT_TAG: 4.8-stable
     steps:
       - name: Install build tooling
         run: |

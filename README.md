@@ -4,8 +4,9 @@ DyingStar's engine: Godot, double precision, Mono (C#), with our engine patches.
 runner and published as releases that the game's CI and server image download (`GODOT_RELEASE` in DyingStar's
 workflows and `.docker/Dockerfile`).
 
-A release is named `<godot tag>-ds<N>`, e.g. `4.7.2-stable-ds1`. The files in it keep Godot's official names
-(`Godot_v4.7.2-stable_mono_linux_x86_64.zip`...):
+A release is named `<godot tag>-ds<N>`, e.g. `4.8-stable-ds1`. The files in it keep Godot's official names
+(`Godot_v4.8-stable_mono_linux_x86_64.zip`...). Since 4.8 the C# assemblies target .NET 10 (`net10.0`): the game
+builds with the .NET 10 SDK.
 
 | File | Content |
 |---|---|
@@ -22,9 +23,6 @@ Only x86_64 Linux and Windows: what the game ships and its CI uses.
 `patches/*.patch` are applied in name order to the Godot tag before building. A patch that no longer applies stops
 the build at once.
 
-- `0001-xr-multiview-far-plane-large-worlds.patch`: in VR, the culling frustum of the two eyes put its far plane
-  through the point nearest the world's origin. About 4e10 m from it, the frame was culled with an identity
-  frustum, depending on where the head looked (buildings vanishing).
 - `0002-billboards-large-worlds.patch`: BaseMaterial3D billboards (Label3D, Sprite3D, fixed size, particles) took
   their origin from two float translations that nearly cancel far from the origin. A billboard near the camera
   was drawn kilometres away. The patch keeps `MODELVIEW_MATRIX[3]`, which is exact with double precision.
@@ -45,6 +43,14 @@ the build at once.
   the task it spawned, only that one (a nested load shares its task id and must not await it), and a finished
   load is never run again. Side effect: `CACHE_MODE_IGNORE_DEEP` from a worker no longer returns null.
 
+Dropped:
+
+- `0001-xr-multiview-far-plane-large-worlds.patch` (until 4.7.2): in VR, the culling frustum of the two eyes put
+  its far plane through the point nearest the world's origin. About 4e10 m from it, the frame was culled with an
+  identity frustum, depending on where the head looked (buildings vanishing). Godot 4.8 builds that frustum in the
+  head's space (`Projection::create_combined_projection`, the eyes' offsets relative to the head), where the
+  point nearest the origin is beside the eyes: the bug is gone with it.
+
 To add one, write it against the tag with `git diff` in a clone of godotengine/godot. Put a comment in the code
 saying why. Then publish a new release, with N + 1.
 
@@ -59,17 +65,19 @@ saying why. Then publish a new release, with N + 1.
 **On a workstation** with docker or podman:
 
 ```
-IMAGE_PREFIX="" ci/build.sh 4.7.2-stable /tmp/godot-work    # local images godot-linux / godot-windows
+IMAGE_PREFIX="" ci/build.sh 4.8-stable /tmp/godot-work    # local images godot-linux / godot-windows
 ```
 
-The build runs in Godot's official build containers (`godotengine/build-containers`, Fedora 44, the toolchains of
-the official releases). Their images `godot-linux` and `godot-windows`, tag `4.7-f44`, are in Harbor under
-`harbor.dyingstar-game.space/dyingstar/`.
+The build runs in Godot's official build containers (`godotengine/build-containers`, Fedora 44, .NET SDK 10, the
+toolchains of the official releases). Their images `godot-linux` and `godot-windows`, tag `4.8-f44`, are in Harbor
+under `harbor.dyingstar-game.space/dyingstar/`. `.github/workflows/build-containers.yml` builds and pushes them, by
+hand from the Actions tab (Godot branch, base distro and the build-containers commit as inputs): run it when moving
+to a Godot branch whose official builds changed toolchains, then set `IMAGE_VERSION` in `ci/build.sh`.
 
 | Script | Does |
 |---|---|
 | `ci/build.sh` | Runs the steps below (`STEPS` picks some) |
-| `ci/fetch_source.sh` | Clones the Godot tag, applies the patches, downloads accesskit, WinRT, ANGLE and Mesa |
+| `ci/fetch_source.sh` | Clones the Godot tag, applies the patches, downloads accesskit, ANGLE and Mesa |
 | `ci/in_linux.sh` | Linux editor, C# glue, GodotSharp, templates (in `godot-linux`) |
 | `ci/in_windows.sh` | Windows editor, GodotSharp, templates (in `godot-windows`, MinGW) |
 | `ci/package.sh` | The release files and `SHA512-SUMS.txt` |
