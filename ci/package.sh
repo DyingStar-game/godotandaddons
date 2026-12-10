@@ -2,7 +2,7 @@
 # The release files from <work dir>/out, named as Godot's official ones (what DyingStar's CI and Dockerfile
 # download): the x86_64 subset of godot-build-scripts' build-release.sh, Mono only.
 #
-#   ci/package.sh <godot tag, e.g. 4.7.2-stable> <work dir>
+#   ci/package.sh <godot tag, e.g. 4.8-stable> <work dir>
 #
 # <work dir>/release/:
 #   Godot_v<v>_mono_linux_x86_64.zip                      editor + GodotSharp/ (assemblies, Tools/nupkgs)
@@ -13,12 +13,12 @@
 #   SHA512-SUMS.txt
 set -euo pipefail
 
-tag="${1:?godot tag, e.g. 4.7.2-stable}"
+tag="${1:?godot tag, e.g. 4.8-stable}"
 work="$(cd "${2:?work dir}" && pwd)"
 out="${work}/out"
 rel="${work}/release"
 base="Godot_v${tag}"
-# 4.7.2-stable -> 4.7.2.stable: the editor installs the templates under <this>.mono.double.
+# 4.8-stable -> 4.8.stable: the editor installs the templates under <this>.mono.double.
 templates_version="${tag/-/.}"
 
 rm -rf "${rel}" "${work}/pack"

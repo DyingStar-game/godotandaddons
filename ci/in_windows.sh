@@ -2,13 +2,13 @@
 # Runs INSIDE the godot-windows build container (godotengine/build-containers, MinGW), from ci/build.sh, after
 # in_linux.sh (whose C# glue it uses): the Windows x86_64 Mono editor and its GodotSharp assemblies, then the
 # export templates (debug and release, each with separate debug symbols). Mounts: /root/godot, /root/accesskit,
-# /root/winrt, /root/angle, /root/mesa, /root/out.
+# /root/angle, /root/mesa, /root/out.
 set -euo pipefail
 trap 'chown -R "${HOST_UID:-0}:${HOST_GID:-0}" /root/godot /root/out' EXIT
 
 SCONS="scons -j${NUM_CORES} verbose=yes warnings=no progress=no redirect_build_objects=no precision=double"
 OPTIONS="production=yes use_mingw=yes angle_libs=/root/angle mesa_libs=/root/mesa d3d12=yes"
-OPTIONS="${OPTIONS} accesskit_sdk_path=/root/accesskit/accesskit-c winrt_path=/root/winrt module_mono_enabled=yes"
+OPTIONS="${OPTIONS} accesskit_sdk_path=/root/accesskit/accesskit-c module_mono_enabled=yes"
 SYMBOLS="debug_symbols=yes separate_debug_symbols=yes"
 export TERM=xterm
 

@@ -1,13 +1,13 @@
 #!/bin/bash
 # Godot's source at a tag, with our patches/ applied, and the prebuilt libraries the Windows and Linux builds link.
 #
-#   ci/fetch_source.sh <godot tag, e.g. 4.7.2-stable> <work dir>
+#   ci/fetch_source.sh <godot tag, e.g. 4.8-stable> <work dir>
 #
-# Leaves <work dir>/godot (the patched source) and <work dir>/deps/{accesskit,winrt,angle,mesa}. A patch that no
+# Leaves <work dir>/godot (the patched source) and <work dir>/deps/{accesskit,angle,mesa}. A patch that no
 # longer applies stops here, before hours of build: rebase it on the new tag (git diff in a clone of the tag).
 set -euo pipefail
 
-tag="${1:?godot tag, e.g. 4.7.2-stable}"
+tag="${1:?godot tag, e.g. 4.8-stable}"
 work="${2:?work dir}"
 here="$(cd "$(dirname "$0")/.." && pwd)"
 
@@ -22,8 +22,9 @@ for patch_file in "${here}"/patches/*.patch; do
   git -C godot apply "${patch_file}"
 done
 
-# The libraries of godotengine/godot-build-scripts build.sh, branch 4.7 (the official 4.7.x builds): keep them in
-# step with it when moving to another Godot branch (4.7.2 does not build with accesskit 0.18).
+# The libraries of godotengine/godot-build-scripts build.sh, main at 4.8-stable (the official 4.8 builds): keep them
+# in step with it when moving to another Godot branch (4.8 wants accesskit 0.23.1 exactly: platform_methods.py
+# check_accesskit_version; it no longer uses the WinRT headers).
 mkdir -p deps
 fetch() {  # fetch <dir> <url> [<url>...]: each zip unpacked in deps/<dir>, once
   local dir="deps/$1"
@@ -38,13 +39,12 @@ fetch() {  # fetch <dir> <url> [<url>...]: each zip unpacked in deps/<dir>, once
   mv "${dir}.tmp" "${dir}"
 }
 
-fetch accesskit https://github.com/godotengine/godot-accesskit-c-static/releases/download/0.22.3/accesskit-c-0.22.3.zip
+fetch accesskit https://github.com/godotengine/godot-accesskit-c-static/releases/download/0.23.1/accesskit-c-0.23.1.zip
 if [ ! -d deps/accesskit/accesskit-c ]; then
   mv deps/accesskit/accesskit-c-* deps/accesskit/accesskit-c
 fi
-fetch winrt https://github.com/godotengine/winrt-mingw/releases/download/72/winrt-headers.zip
 fetch angle \
-  "https://github.com/godotengine/godot-angle-static/releases/download/chromium%2F7578/godot-angle-static-x86_64-gcc-13-release.zip"
+  "https://github.com/godotengine/godot-angle-static/releases/download/chromium%2F8118.1/godot-angle-static-x86_64-gcc-13-release.zip"
 fetch mesa \
   "https://github.com/godotengine/godot-nir-static/releases/download/25.3.1-3/godot-nir-static-x86_64-gcc-release.zip"
 
