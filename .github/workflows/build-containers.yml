@@ -1,0 +1,84 @@
+name: Build the engine build containers
+
+# The images ci/build.sh builds Godot in: godotengine/build-containers' godot-linux and godot-windows (Fedora, the
+# toolchains and .NET SDK of the official releases), pushed to Harbor as
+# harbor.dyingstar-game.space/dyingstar/godot-{linux,windows}:<godot branch>-<base distro>, e.g. 4.8-f44.
+# Run it by hand (Actions > Run workflow) when moving to a Godot branch whose official builds changed toolchains,
+# then set IMAGE_VERSION's default in ci/build.sh to the new tag.
+
+on:
+  workflow_dispatch:
+    inputs:
+      godot_branch:
+        description: "Godot branch the images are for (first half of the tag)"
+        required: true
+        default: "4.8"
+      base_distro:
+        description: "Base distro of build-containers' Dockerfile.base (second half of the tag)"
+        required: true
+        default: "f44"
+      containers_ref:
+        description: "godotengine/build-containers commit to build"
+        required: true
+        # main after "Update various toolchains for 4.8" (469bd79): Fedora 44, .NET SDK 10.0.
+        default: "9d1304ed8a3f6a82d63a8392da0d6cc9e1b24dd2"
+
+concurrency:
+  group: engine-build-containers
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: godot-linux + godot-windows
+    runs-on: dyingstar-runners
+    timeout-minutes: 120
+    env:
+      IMG: ${{ inputs.godot_branch }}-${{ inputs.base_distro }}
+      REGISTRY: harbor.dyingstar-game.space/dyingstar
+    steps:
+      - name: Install build tooling
+        run: |
+          # The self-hosted ARC runner image is minimal.
+          sudo apt-get update
+          sudo apt-get install -y git
+
+      - name: Login to Harbor
+        uses: docker/login-action@v3
+        with:
+          registry: harbor.dyingstar-game.space
+          username: ${{ secrets.HARBOR_USERNAME }}
+          password: ${{ secrets.HARBOR_PASSWORD }}
+
+      - name: Checkout godotengine/build-containers
+        env:
+          REF: ${{ inputs.containers_ref }}
+        run: |
+          git init -q containers
+          git -C containers fetch -q --depth 1 https://github.com/godotengine/build-containers.git "${REF}"
+          git -C containers checkout -q FETCH_HEAD
+          git -C containers log --oneline -1
+
+      - name: Build
+        working-directory: containers
+        run: |
+          # Dockerfile.linux and .windows start FROM godot-fedora:${img_version}: the local image built first.
+          docker build -t "godot-fedora:${IMG}" -f Dockerfile.base .
+          for image in linux windows; do
+            docker build --build-arg img_version="${IMG}" -t "godot-${image}:${IMG}" -f "Dockerfile.${image}" .
+          done
+
+      - name: Check the .NET SDK
+        run: |
+          sdks="$(docker run --rm "godot-linux:${IMG}" dotnet --list-sdks)"
+          echo "${sdks}"
+          echo "${sdks}" | grep -q '^10\.' || { echo "::error::no .NET SDK 10 in godot-linux:${IMG}"; exit 1; }
+
+      - name: Push
+        run: |
+          for image in godot-linux godot-windows; do
+            docker tag "${image}:${IMG}" "${REGISTRY}/${image}:${IMG}"
+            docker push "${REGISTRY}/${image}:${IMG}"
+          done
